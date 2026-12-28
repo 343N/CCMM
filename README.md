@@ -4,10 +4,10 @@
 
 NOTE: Every commit from 2026 and newer is vibe-coded, but I started working on this in 2023 (but got lazy after a day LULW)
 
-### Releases
+## Releases
 
 Go to the releases tab and download the executable. Trust me.
 
-### Settings
+## Settings
 
 Settings are stored in %appdata%\ccmm on windows, or whatever the Linux equivalent is.
