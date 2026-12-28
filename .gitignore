@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Windows
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# Claude Code's per-user settings (shared project settings in .claude/ are fine to commit)
+.claude/settings.local.json

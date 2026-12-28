@@ -1,0 +1,70 @@
+# Builds CCMM for Windows, Linux and macOS and attaches the installers to a draft GitHub Release.
+# Runs when a version tag is pushed (e.g. `git tag v1.0.0 && git push origin v1.0.0`), or by hand from
+# the Actions tab. The tag should match the version in src-tauri/tauri.conf.json.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: write # to create the release and upload its files
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+          # Tauri 1 needs WebKitGTK 4.0, which Ubuntu dropped after 22.04.
+          - platform: ubuntu-22.04
+            args: ""
+          # One build that runs on both Apple Silicon and Intel Macs.
+          - platform: macos-latest
+            args: "--target universal-apple-darwin"
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      # package-lock.json records the store plugin's GitHub source as an SSH address, and the build
+      # machines have no SSH key, so fetch it over HTTPS instead.
+      - name: Fetch GitHub dependencies over HTTPS
+        run: |
+          git config --global --add url."https://github.com/".insteadOf "ssh://git@github.com/"
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__ # tauri-action fills in the app version
+          releaseName: CCMM v__VERSION__
+          releaseBody: Download the installer for your platform below.
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

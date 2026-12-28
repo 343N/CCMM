@@ -1,53 +1,118 @@
-<script> 
-  import { Input, Label, A, Helper, Button} from 'flowbite-svelte'
+<script>
+  import { Input, Label, A, Helper, Button, Checkbox} from 'flowbite-svelte'
   import {open as openShell} from '@tauri-apps/api/shell'
-  import {open as openDialog} from '@tauri-apps/api/dialog' 
-  import { AppStore } from "../lib/AppStore"
-  import { createEventDispatcher } from 'svelte';
-  
+  import {open as openDialog} from '@tauri-apps/api/dialog'
+  import { AppStore, checkGameDir, getConfirmUninstall, getGamePath, getIntroSound, setConfirmUninstall, setGamePath, setIntroSound } from "../lib/AppStore"
+  import { createEventDispatcher, onDestroy } from 'svelte';
+  import ExternalLinkIcon from './ExternalLinkIcon.svelte';
+
   export let apiKey = ""
   export let apiUserId = ""
-  export let ccModPath = ""
- 
+  export let gamePath = ""
+
   export let visible = true
 
   const dispatch = createEventDispatcher()
 
   let openInBrowser = async (e) => {
-    await openShell(e.target.dataset.externalLink)
     e.preventDefault()
+    await openShell(e.currentTarget.dataset.externalLink)
   }
 
-  $: modsPickerLabel = "No folder chosen."
+  // What check_game_dir said about gamePath: { gameDir, modsDir, looksLikeGame }
+  let gameInfo = null
+  let introSound = true
+  let confirmUninstall = true
 
-  let setModsFolder = async (e) => {
-    let selected = (await openDialog({directory: true, defaultPath: ""}))
-    modsPickerLabel = selected || "No folder chosen."
-    ccModPath = selected
-    console.log(selected)
+  // Typing in the API fields saves once it pauses for this long.
+  const SAVE_DELAY_MS = 600
+
+  let loaded = false
+  let saveTimer
+  let savedApiDetails = ""
+
+  // Settings save silently; only a failure is shown.
+  let saveError = null
+  let saveQuietly = async (save) => {
+    try {
+      await save()
+      saveError = null
+      return true
+    } catch (e) {
+      saveError = `Couldn't save settings: ${e}`
+      return false
+    }
   }
 
-  let saveConfig = async (e) => {
-    await AppStore.set("apiKey", apiKey)
-    await AppStore.set("apiUserId", apiUserId)
-    await AppStore.set("ccModPath", ccModPath)
+  let setGameFolder = async (e) => {
+    let selected = (await openDialog({directory: true, defaultPath: gamePath || ""}))
+    // Cancelling the picker keeps whatever folder was already chosen.
+    if (!selected) return
+    gameInfo = await checkGameDir(selected)
+    gamePath = gameInfo.gameDir
 
+    // Remember the folder straight away so it survives a relaunch without pressing Save.
+    if (await saveQuietly(() => setGamePath(gamePath))) dispatchSave()
+  }
+
+  let toggleIntroSound = async (e) => {
+    introSound = e.target.checked
+    await saveQuietly(() => setIntroSound(introSound))
+  }
+
+  let toggleConfirmUninstall = async (e) => {
+    confirmUninstall = e.target.checked
+    await saveQuietly(() => setConfirmUninstall(confirmUninstall))
+  }
+
+  let saveApiDetails = async () => {
+    clearTimeout(saveTimer)
+    saveTimer = null
+    let snapshot = JSON.stringify([apiKey, apiUserId])
+    if (snapshot === savedApiDetails) return
+    let ok = await saveQuietly(async () => {
+      await AppStore.set("apiKey", apiKey)
+      await AppStore.set("apiUserId", apiUserId)
+      // The store plugin only writes to disk on a clean exit, so flush now.
+      await AppStore.save()
+    })
+    // On failure, leave savedApiDetails alone so the next edit tries again.
+    if (!ok) return
+    savedApiDetails = snapshot
+    dispatchSave()
+  }
+
+  // Wait for typing to pause, so a half-typed key isn't sent off to mod.io.
+  let scheduleSave = () => {
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(saveApiDetails, SAVE_DELAY_MS)
+  }
+  $: if (loaded) scheduleSave(apiKey, apiUserId)
+
+  // Don't lose a pending save when switching tabs mid-edit.
+  onDestroy(() => { if (saveTimer) saveApiDetails() })
+
+  let dispatchSave = () => {
     dispatch("save",
       {
         "apiKey": apiKey,
         "apiUserId": apiUserId,
-        "ccModPath": ccModPath
+        "gamePath": gamePath
       })
   }
 
   let loadConfig = async (e) => {
     apiKey = await AppStore.get("apiKey") || ""
     apiUserId = await AppStore.get("apiUserId") || ""
-    ccModPath = await AppStore.get("ccModPath") || ""
-    modsPickerLabel = ccModPath || modsPickerLabel
+    gamePath = await getGamePath()
+    gameInfo = gamePath ? await checkGameDir(gamePath) : null
+    introSound = await getIntroSound()
+    confirmUninstall = await getConfirmUninstall()
+    savedApiDetails = JSON.stringify([apiKey, apiUserId])
+    loaded = true
   }
 
-  
+
 
 </script>
 
@@ -55,32 +120,46 @@
 
 <div id="configContainer" use:loadConfig>
 
-  <div id="optionsContainer">
-  <p>In order to use CCMM, you need to grab your API details for mod.io</p>
+  <section class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
+    <h3 class="text-base font-semibold text-gray-900 dark:text-white">mod.io account</h3>
+    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      <A href="#" data-external-link='https://mod.io/me/access' on:click={openInBrowser}>Get them from your mod.io access page <ExternalLinkIcon size="ms-1 h-3.5 w-3.5" /></A>
+    </p>
+    <div id="apiContainer">
+      <div>
+        <Label for="api_key" class="mb-1.5">API key</Label>
+        <Input type="password" id="api_key" bind:value={apiKey} required />
+      </div>
+      <div>
+        <Label for="api_userid" class="mb-1.5">API user ID</Label>
+        <Input type="text" id="api_userid" bind:value={apiUserId} required />
+      </div>
+    </div>
+  </section>
 
-  <A href="#" data-external-link='https://mod.io/me/access' on:click={openInBrowser}>Click here to go to the Mod.io API details page</A>
-  <div id="apiContainer">
-    <div>
-      <Label for="api_key">Mod.io API Key
-      </Label>
-      <Input type="password" id="api_key" bind:value={apiKey} required />
+  <section class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
+    <h3 class="text-base font-semibold text-gray-900 dark:text-white">Cortex Command folder</h3>
+    <Helper class="mt-1 text-sm">The folder with the game's .exe, e.g. C:\Games\Cortex Command</Helper>
+    <div class="folderRow">
+      <code class="folder text-sm" class:text-gray-400={!gamePath} title={gamePath}>{gamePath || "No folder chosen."}</code>
+      <Button id="configGameFolderPicker" color="alternative" on:click={setGameFolder}>Choose Folder</Button>
     </div>
-    <div>
-      <Label for="api_userid">API User ID
-      </Label>  
-      <Input type="text" id="api_userid" bind:value={apiUserId} required />
-    </div>
-  </div>
-  <div>
-    <Label for="api_key">Mod Directory
-      <Helper>Example: C:\Games\Cortex Command\Mods</Helper>
-    </Label>
-    <Button id="configModsFolderPicker" on:click={setModsFolder}>Choose Folder</Button>
-    <Label>Folder: {modsPickerLabel}</Label>
-  </div>
-</div>
-  <div id="saveContainer">
-    <Button id="save" on:click={saveConfig}>Save</Button>
+    {#if gameInfo}
+      <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Mods folder: <span class="font-mono">{gameInfo.modsDir}</span></p>
+      {#if !gameInfo.looksLikeGame}
+        <p class="mt-2 text-sm text-amber-500">This doesn't look like a Cortex Command folder.</p>
+      {/if}
+    {/if}
+  </section>
+
+  <section class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
+    <h3 class="text-base font-semibold text-gray-900 dark:text-white">General</h3>
+    <Checkbox class="mt-3" checked={introSound} on:change={toggleIntroSound}>Play intro sound</Checkbox>
+    <Checkbox class="mt-3" checked={confirmUninstall} on:change={toggleConfirmUninstall}>Confirm before uninstalling mods</Checkbox>
+  </section>
+
+  <div id="saveContainer" class="text-sm" aria-live="polite">
+    {#if saveError}<span class="text-red-500">{saveError}</span>{/if}
   </div>
 
 </div>
@@ -91,53 +170,42 @@
 #configContainer {
   display: flex;
   flex-direction: column;
-  justify-content: space-between; 
-  height: 100%;
-  width: 100%;
-}
-
-#configContainer > #optionsContainer {
-  /* margin-left: 4rem; */
-  /* margin-right: 4rem; */
-  display: flex;
-  flex-direction: column;
-  padding: 2rem;
+  gap: 1rem;
+  max-width: 42rem;
+  margin: 0 auto;
+  padding-top: 1rem;
 }
 
 #apiContainer {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.folderRow {
   display: flex;
-  flex-direction: row;
-  width: 100%;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
 }
 
-
-#apiContainer > div {
-  flex-grow: 1;
-  /* padding-left: 1rem; */
+.folder {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  background-color: rgb(0 0 0 / 0.2);
 }
-
-#apiContainer > div:first-child {
-  margin-right:0.5rem;
-}
-#apiContainer > div:last-child {
-  margin-left:0.5rem;
-}
-
 
 #saveContainer {
-  width: 100%;
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1rem;
 }
 
-#configContainer > div {
-  margin-bottom: 1rem;
-  width: 100%;
-  /* color: rgba(240,240,240,255) */
-}
-
-
-#optionsContainer > div {
-  margin-bottom: 1rem;
-}
 </style>

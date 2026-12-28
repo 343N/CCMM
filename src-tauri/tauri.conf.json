@@ -7,7 +7,7 @@
   },
   "package": {
     "productName": "ccmm",
-    "version": "0.0.0"
+    "version": "1.0.0"
   },
   "tauri": {
     "allowlist": {
@@ -25,6 +25,8 @@
         "title": "ccmm",
         "width": 800,
         "height": 600,
+        "minWidth": 400,
+        "minHeight": 300,
         "theme": "Dark"
       }
     ],
@@ -34,7 +36,7 @@
     "bundle": {
       "active": true,
       "targets": "all",
-      "identifier": "com.343n.ccmm",
+      "identifier": "ccmm",
       "icon": [
         "icons/32x32.png",
         "icons/128x128.png",
