@@ -62,6 +62,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          # Without this, tauri-action guesses the package manager from lock files and picks pnpm
+          # because of the old pnpm-lock.yaml; this project uses npm.
+          tauriScript: npm run tauri
           tagName: v__VERSION__ # tauri-action fills in the app version
           releaseName: CCMM v__VERSION__
           releaseBody: Download the installer for your platform below.
